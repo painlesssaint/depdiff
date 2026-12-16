@@ -7,6 +7,27 @@
 > [!NOTE]
 > Proyecto en desarrollo activo.
 
+## Estado
+
+**Listo**
+- Descarga desde npm con verificación de integridad y caché local.
+- Extracción segura: rechaza path traversal, enlaces hacia fuera del paquete y tarball bombs.
+
+**En desarrollo (fase 1: CLI)**
+- `depdiff compare` ya funciona, pero de momento solo detecta capacidades de **red**.
+- Faltan los extractores de sistema de archivos, procesos, variables de entorno, ejecución dinámica, ofuscación, scripts de instalación y binarios.
+- Falta el código de salida por riesgo alto y aislar el parser: código con anidamiento extremo puede tumbar el proceso.
+
+**Después:** `depdiff scan` y GitHub Action, dataset, y modelo de riesgo.
+
+Para probar lo que hay (Node 22.22.2 o superior):
+
+```bash
+pnpm install
+pnpm build
+node dist/cli/index.js compare axios@1.6.8 axios@1.7.0
+```
+
 ## El problema
 
 Cuando actualizas una dependencia, confías en que la versión nueva hace lo mismo que la anterior con algunos arreglos. Los ataques a la cadena de suministro de npm se aprovechan justo de esa confianza: un atacante roba las credenciales de un mantenedor y publica una versión de un paquete legítimo y popular que, de repente, **hace algo que nunca había hecho**, como robar tokens, exfiltrar variables de entorno o abrir una puerta trasera.
