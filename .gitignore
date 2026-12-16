@@ -1,0 +1,6 @@
+node_modules
+dist
+.env
+# Never commit samples or datasets (see 3.2 Datos maliciosos)
+ml/data
+depdiff-obs/.obsidian/workspace.json
