@@ -65,8 +65,18 @@ test('code that cannot be analyzed is reported, not skipped', () => {
   expect(calls('return 1')).toEqual([]);
 });
 
-test('long concatenations are folded; absurd nesting is reported, not skipped', () => {
-  const code = (n: number) => `fetch("https://a.com/"${' + "x"'.repeat(n)})`;
-  expect(calls(code(1000))).toEqual([['fetch', 'a.com']]);
-  expect(calls(code(8000))).toEqual([['parse-error', 'a.js']]);
+test('long concatenations are folded', () => {
+  const code = `fetch("https://a.com/"${' + "x"'.repeat(1000)})`;
+  expect(calls(code)).toEqual([['fetch', 'a.com']]);
+});
+
+test('a file that breaks the analysis is reported, not skipped', () => {
+  // Real stack overflows depend on the platform, so the failure is injected.
+  const program = {
+    get sourceType() {
+      throw new RangeError('Maximum call stack size exceeded');
+    },
+  };
+  const found = extractCapabilities({ ...parseFile('a.js', ''), program: program as never });
+  expect(found.map((c) => [c.api, c.target])).toEqual([['parse-error', 'a.js']]);
 });
