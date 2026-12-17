@@ -9,16 +9,16 @@
 
 ## Estado
 
-**Listo**
-- Descarga desde npm con verificación de integridad y caché local.
-- Extracción segura: rechaza path traversal, enlaces hacia fuera del paquete y tarball bombs.
+**Listo: fase 1 (CLI)**
+- Descarga desde npm con verificación de integridad y caché local. El paquete se lee en memoria y su código nunca se ejecuta ni se escribe en disco.
+- Rechaza tarballs con path traversal, enlaces hacia fuera del paquete o tamaños abusivos.
+- `depdiff compare` detecta capacidades nuevas de red, archivos sensibles, procesos, variables de entorno, ejecución dinámica, ofuscación, scripts de instalación y binarios.
+- Código de salida `1` si aparece algo de riesgo alto, para usarlo en CI.
+- El análisis corre en un proceso aparte: un archivo que tumba el parser se marca como riesgo alto y el análisis sigue.
 
-**En desarrollo (fase 1: CLI)**
-- `depdiff compare` ya funciona, pero de momento solo detecta capacidades de **red**.
-- Faltan los extractores de sistema de archivos, procesos, variables de entorno, ejecución dinámica, ofuscación, scripts de instalación y binarios.
-- Falta el código de salida por riesgo alto y aislar el parser: código con anidamiento extremo puede tumbar el proceso.
+**Siguiente: fase 2 (CI).** `depdiff scan` sobre lockfiles, scoring con reglas, reportes y GitHub Action.
 
-**Después:** `depdiff scan` y GitHub Action, dataset, y modelo de riesgo.
+**Después:** dataset y modelo de riesgo.
 
 Para probar lo que hay (Node 22.22.2 o superior):
 
