@@ -1,8 +1,7 @@
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { Header } from 'tar';
 import { expect, test } from 'vitest';
-import { extractTarball } from '../src/extract/index.ts';
+import { readTarball } from '../src/extract/index.ts';
 
 type Entry = { path: string; body?: string; type?: 'File' | 'SymbolicLink'; linkpath?: string };
 
@@ -17,10 +16,12 @@ function tarball(...entries: Entry[]) {
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
 
-test('extracts the package without its root directory', async () => {
-  const dir = await extractTarball(tarball({ path: 'package/lib/a.js', body: 'ok' }));
-  expect(readFileSync(`${dir}/lib/a.js`, 'utf8')).toBe('ok');
-  rmSync(dir, { recursive: true });
+test('reads the files without the root directory', async () => {
+  const files = await readTarball(
+    tarball({ path: 'package/lib/a.js', body: 'ok' }, { path: 'package/README.md', body: 'md' }),
+  );
+  expect([...files.keys()]).toEqual(['README.md', 'lib/a.js']);
+  expect(Buffer.from(files.get('lib/a.js')!).toString()).toBe('ok');
 });
 
 test.each<[string, Entry, RegExp]>([
@@ -35,28 +36,22 @@ test.each<[string, Entry, RegExp]>([
     /outside/,
   ],
 ])('rejects %s', async (_name, entry, message) => {
-  await expect(extractTarball(tarball(entry))).rejects.toThrow(message);
+  await expect(readTarball(tarball(entry))).rejects.toThrow(message);
 });
 
-test('never creates links, even internal ones', async () => {
-  const dir = await extractTarball(
+test('never follows links, even internal ones', async () => {
+  const files = await readTarball(
     tarball(
       { path: 'package/a.js', body: 'a' },
       { path: 'package/b.js', type: 'SymbolicLink', linkpath: 'a.js' },
     ),
   );
-  expect(readdirSync(dir)).toEqual(['a.js']);
-  rmSync(dir, { recursive: true });
+  expect([...files.keys()]).toEqual(['a.js']);
 });
 
 test('enforces the limits', async () => {
   const bomb = tarball({ path: 'package/a', body: 'x'.repeat(100_000) });
-  await expect(extractTarball(bomb, { maxBytes: 10_000, maxFiles: 10 })).rejects.toThrow();
+  await expect(readTarball(bomb, { maxBytes: 10_000, maxFiles: 10 })).rejects.toThrow();
   const many = tarball({ path: 'package/a' }, { path: 'package/b' });
-  await expect(extractTarball(many, { maxBytes: 1e6, maxFiles: 1 })).rejects.toThrow(/too many/);
-});
-
-test('rejects names that differ only in case', async () => {
-  const clash = tarball({ path: 'package/a.js' }, { path: 'package/A.js' });
-  await expect(extractTarball(clash)).rejects.toThrow(/case/);
+  await expect(readTarball(many, { maxBytes: 1e6, maxFiles: 1 })).rejects.toThrow(/too many/);
 });

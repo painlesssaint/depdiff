@@ -11,9 +11,14 @@ program
   .argument('<from>', 'package@version or directory')
   .argument('<to>', 'package@version or directory')
   .option('--json', 'structured output')
+  .addHelpText(
+    'after',
+    '\nExit code: 0 no high-risk change, 1 high-risk changes, 2 the comparison failed.',
+  )
   .action(async (from: string, to: string, options: { json?: boolean }) => {
     const result = await comparePackages(from, to);
     console.log(options.json ? JSON.stringify(result, null, 2) : renderTerminal(result));
+    if (result.highRisk) process.exitCode = 1;
   });
 
 try {
