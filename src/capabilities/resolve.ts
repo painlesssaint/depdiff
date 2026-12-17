@@ -1,6 +1,6 @@
 import { analyze, type Scope, type Variable } from 'eslint-scope';
 import { visitorKeys } from 'oxc-parser';
-import type { Program } from '../parse/index.js';
+import type { Program } from '../parse/index.ts';
 
 // Minimal ESTree shape: the code under analysis is arbitrary, so every field is checked when used.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -15,6 +15,11 @@ const MAX_DEPTH = 50;
 const MAX_STRING = 1_000_000;
 
 const GLOBAL_OBJECTS = /^(?:globalThis|global|window|self)\./;
+/** Every way to load a module by name. */
+export const REQUIRE =
+  /^(?:require|module\.require|process\.mainModule\.require|process\.getBuiltinModule)$/;
+/** Stands for the user's home directory in a folded path. */
+export const HOME = '~';
 // Wrappers that TypeScript, Babel and esbuild put around `require()`.
 const INTEROP = /(?:^|\.)(?:__toESM|__importStar|__importDefault|_?_?interopRequire\w*)$/;
 
@@ -25,17 +30,18 @@ export interface Resolver {
   path(node: Node | null | undefined): string | null;
 }
 
-export function walk(node: Node, visit: (node: Node) => void) {
+export function walk(root: Node, visit: (node: Node, parent: Node | null) => void) {
   // Iterative: deeply nested hostile code must not overflow the stack.
-  const stack = [node];
-  for (let current = stack.pop(); current; current = stack.pop()) {
-    visit(current);
+  const stack: [Node, Node | null][] = [[root, null]];
+  for (let top = stack.pop(); top; top = stack.pop()) {
+    const [current, parent] = top;
+    visit(current, parent);
     const keys = visitorKeys[current.type] ?? [];
     for (let i = keys.length - 1; i >= 0; i--) {
       const child = current[keys[i]!];
       if (Array.isArray(child)) {
-        for (let j = child.length - 1; j >= 0; j--) if (child[j]) stack.push(child[j]);
-      } else if (child) stack.push(child);
+        for (let j = child.length - 1; j >= 0; j--) if (child[j]) stack.push([child[j], current]);
+      } else if (child) stack.push([child, current]);
     }
   }
 }
@@ -58,7 +64,13 @@ export function createResolver(program: Program): Resolver {
       if (ref.resolved && ref.resolved.defs.length > 0) variables.set(ref.identifier, ref.resolved);
 
   /** The declaration of a variable that is written once, where it is declared. */
+  const constants = new Map<Variable, Node | null>();
   const constant = (variable: Variable) => {
+    let node = constants.get(variable);
+    if (node === undefined) constants.set(variable, (node = findConstant(variable)));
+    return node;
+  };
+  const findConstant = (variable: Variable) => {
     const def = variable.defs[0];
     const writes = variable.references.filter((r) => r.isWrite()).length;
     return variable.defs.length === 1 && def?.type === 'Variable' && writes === 1
@@ -95,6 +107,13 @@ export function createResolver(program: Program): Resolver {
       const variable = variables.get(node);
       const declarator = variable && constant(variable);
       if (declarator?.id.type === 'Identifier') result = string(declarator.init, depth + 1);
+    } else if (node.type === 'MemberExpression') {
+      if (/^process\.env\.(?:HOME|USERPROFILE)$/.test(path(node, depth + 1) ?? '')) result = HOME;
+    } else if (node.type === 'CallExpression') {
+      const callee = path(node.callee, depth + 1) ?? '';
+      if (callee === 'node:os.homedir') result = HOME;
+      else if (/^node:path\.(?:(?:posix|win32)\.)?(?:join|resolve|normalize)$/.test(callee))
+        result = node.arguments.map(part).join('/');
     } else if (node.type.startsWith('TS') && node.expression) {
       result = string(node.expression, depth + 1);
     }
@@ -106,8 +125,11 @@ export function createResolver(program: Program): Resolver {
     return key === 'default' ? object : `${object}.${key}`.replace(GLOBAL_OBJECTS, '');
   };
 
-  const moduleName = (source: string | null) =>
-    source === null || source.includes(UNKNOWN) ? null : `node:${source.replace(/^node:/, '')}`;
+  const moduleName = (source: string | null) => {
+    if (source === null || source.includes(UNKNOWN)) return null;
+    const name = source.replace(/^node:/, '');
+    return name === 'process' ? name : `node:${name}`; // `process` is also a global
+  };
 
   const key = (node: Node, computed: boolean, depth: number) =>
     !computed && node.type === 'Identifier' ? (node.name as string) : string(node, depth + 1);
@@ -129,7 +151,10 @@ export function createResolver(program: Program): Resolver {
         return moduleName(string(node.source, depth + 1));
       case 'CallExpression': {
         const callee = next(node.callee);
-        if (callee === 'require') return moduleName(string(node.arguments[0], depth + 1));
+        if (callee !== null && REQUIRE.test(callee))
+          return moduleName(string(node.arguments[0], depth + 1));
+        if (callee === 'node:module.createRequire') return 'require';
+        if (callee === 'node:util.promisify') return next(node.arguments[0]);
         const name = callee ?? (node.callee.type === 'Identifier' ? node.callee.name : '');
         return INTEROP.test(name) ? next(node.arguments[0]) : null;
       }

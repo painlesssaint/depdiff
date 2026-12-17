@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { program } from 'commander';
-import { comparePackages } from '../analyze.js';
-import { renderTerminal } from '../report/terminal.js';
+import { comparePackages } from '../analyze.ts';
+import { renderTerminal } from '../report/terminal.ts';
 
 program.name('depdiff').description('What can this version do that the previous one could not?');
 

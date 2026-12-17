@@ -1,5 +1,5 @@
-import type { Comparison } from '../analyze.js';
-import type { Capability } from '../types.js';
+import type { Comparison } from '../analyze.ts';
+import type { Capability } from '../types.ts';
 
 // File names and strings come from untrusted packages: no escape sequences reach the terminal.
 const clean = (text: string) => text.replace(/\p{C}/gu, '�');

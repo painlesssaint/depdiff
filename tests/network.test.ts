@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
-import { extractCapabilities } from '../src/capabilities/index.js';
-import { parseFile } from '../src/parse/index.js';
+import { extractCapabilities } from '../src/capabilities/index.ts';
+import { parseFile } from '../src/parse/index.ts';
 
 const calls = (code: string, file = 'a.js') =>
   extractCapabilities(parseFile(file, code))
-    .filter((c) => c.api !== 'url-literal')
+    .filter((c) => /^(network|unparseable)$/.test(c.type) && !/^(url-literal|import)$/.test(c.api))
     .map((c) => [c.api, c.target]);
 const literals = (code: string) =>
   extractCapabilities(parseFile('a.js', code))

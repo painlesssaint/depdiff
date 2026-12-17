@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { Header } from 'tar';
 import { expect, test } from 'vitest';
-import { extractTarball } from '../src/extract/index.js';
+import { extractTarball } from '../src/extract/index.ts';
 
 type Entry = { path: string; body?: string; type?: 'File' | 'SymbolicLink'; linkpath?: string };
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { fetchTarball, isRegistrySpec } from '../src/fetch/index.js';
+import { fetchTarball, isRegistrySpec } from '../src/fetch/index.ts';
 
 test('downloads each package@version only once', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'depdiff-test-'));

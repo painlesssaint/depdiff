@@ -1,10 +1,10 @@
 import { rm, stat } from 'node:fs/promises';
-import { extractCapabilities } from './capabilities/index.js';
-import { diffCapabilities } from './diff/index.js';
-import { extractTarball } from './extract/index.js';
-import { fetchTarball, isRegistrySpec } from './fetch/index.js';
-import { parsePackage } from './parse/index.js';
-import type { Capability } from './types.js';
+import { extractCapabilities, extractPackageCapabilities } from './capabilities/index.ts';
+import { diffCapabilities } from './diff/index.ts';
+import { extractTarball } from './extract/index.ts';
+import { fetchTarball, isRegistrySpec } from './fetch/index.ts';
+import { parseFile, readCodeFiles, readDirectory } from './parse/index.ts';
+import type { Capability } from './types.ts';
 
 export interface PackageAnalysis {
   spec: string;
@@ -14,10 +14,13 @@ export interface PackageAnalysis {
 }
 
 async function analyzeDirectory(spec: string, dir: string): Promise<PackageAnalysis> {
-  const result: PackageAnalysis = { spec, files: 0, failed: [], capabilities: [] };
-  for await (const parsed of parsePackage(dir)) {
+  const files = await readDirectory(dir);
+  const capabilities = extractPackageCapabilities(files);
+  const result: PackageAnalysis = { spec, files: 0, failed: [], capabilities };
+  for (const { file, code } of readCodeFiles(files)) {
     result.files++;
-    if (parsed.error !== null) result.failed.push({ file: parsed.file, error: parsed.error });
+    const parsed = parseFile(file, code);
+    if (parsed.error !== null) result.failed.push({ file, error: parsed.error });
     for (const capability of extractCapabilities(parsed)) result.capabilities.push(capability);
   }
   return result;

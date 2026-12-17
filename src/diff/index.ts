@@ -1,4 +1,4 @@
-import type { Capability, CapabilityDiff } from '../types.js';
+import type { Capability, CapabilityDiff } from '../types.ts';
 
 // Location is left out on purpose: moving code between files is not a new capability.
 const identity = (c: Capability) => JSON.stringify([c.type, c.api, c.target]);

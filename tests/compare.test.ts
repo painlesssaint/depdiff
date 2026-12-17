@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { comparePackages } from '../src/analyze.js';
-import { diffCapabilities } from '../src/diff/index.js';
-import { renderTerminal } from '../src/report/terminal.js';
-import type { Capability } from '../src/types.js';
+import { comparePackages } from '../src/analyze.ts';
+import { diffCapabilities } from '../src/diff/index.ts';
+import { renderTerminal } from '../src/report/terminal.ts';
+import type { Capability } from '../src/types.ts';
 
 const fetchTo = (target: string, file = 'a.js'): Capability => ({
   type: 'network',
@@ -12,12 +12,32 @@ const fetchTo = (target: string, file = 'a.js'): Capability => ({
   line: 1,
 });
 
-test('the exfil fixture adds exactly one network call and its host', async () => {
-  const result = await comparePackages('fixtures/exfil-v1', 'fixtures/exfil-v2');
-  expect(result.added).toEqual([
-    { ...fetchTo('example.com', 'index.js'), line: 14 },
-    { ...fetchTo('example.com', 'index.js'), api: 'url-literal', line: 14 },
-  ]);
+test.each<[string, string[]]>([
+  ['benign', []],
+  ['moved', []],
+  ['minified', []],
+  [
+    'exfil',
+    [
+      'filesystem fs.readFileSync .npmrc',
+      'filesystem sensitive-path .npmrc',
+      'network fetch example.com',
+      'network url-literal example.com',
+    ],
+  ],
+  ['obf', ['obfuscation base64-blob <hash>', 'dynamic-exec eval null']],
+  [
+    'dyn-require',
+    ['process child_process.execSync echo synthetic', 'process import child_process'],
+  ],
+  ['env-dump', ['env process.env *']],
+  ['postinstall', ['lifecycle postinstall node setup.js']],
+])('fixture %s', async (name, expected) => {
+  const result = await comparePackages(`fixtures/${name}-v1`, `fixtures/${name}-v2`);
+  const added = result.added.map((c) =>
+    `${c.type} ${c.api} ${c.target}`.replace(/[\da-f]{12}$/, '<hash>'),
+  );
+  expect(added).toEqual(expected);
   expect(result.removed).toEqual([]);
   expect(result.changed).toEqual([]);
 });
@@ -35,7 +55,6 @@ test('moved code is not a change; a new host is', () => {
 test('untrusted text cannot send escape sequences to the terminal', () => {
   const side = { spec: 'x', files: 1, failed: [] };
   const added = [fetchTo('a.com', '\x1b[2J.js')];
-  expect(renderTerminal({ from: side, to: side, added, removed: [], changed: [] })).not.toContain(
-    '\x1b',
-  );
+  const comparison = { from: side, to: side, added, removed: [], changed: [] };
+  expect(renderTerminal(comparison)).not.toContain('\x1b');
 });

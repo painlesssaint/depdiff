@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
-import { parseSync, type ParseResult } from 'oxc-parser';
-import type { FileKind } from '../types.js';
+import { parseSync, rawTransferSupported, type ParseResult } from 'oxc-parser';
+import type { FileKind, PackageFiles } from '../types.ts';
 
 export type Program = ParseResult['program'];
 
@@ -13,6 +13,9 @@ export interface ParsedFile {
   program: Program | null;
   error: string | null;
 }
+
+// Passing the AST as binary instead of JSON makes parsing about 3x faster.
+const rawTransfer = rawTransferSupported();
 
 const EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx']);
 
@@ -27,7 +30,7 @@ export function parseFile(file: string, code: string): ParsedFile {
   const base = { file, kind: classify(file, code), code };
   const name = extname(file) ? file : `${file}.js`;
   const parse = (sourceType: 'unambiguous' | 'commonjs') =>
-    parseSync(name, code, { sourceType, preserveParens: false, range: true });
+    parseSync(name, code, { sourceType, preserveParens: false, range: true, rawTransfer });
   try {
     let result = parse('unambiguous');
     // CommonJS allows what a script does not, such as a top-level `return`.
@@ -46,19 +49,30 @@ export function parseFile(file: string, code: string): ParsedFile {
   }
 }
 
-/** Yields one file at a time, so a big package never has all its ASTs in memory. */
-export async function* parsePackage(dir: string): AsyncGenerator<ParsedFile> {
+/** Reads a local package directory, for fixtures and unpacked packages. */
+export async function readDirectory(dir: string): Promise<PackageFiles> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-  const files = entries
+  const paths = entries
     .filter((e) => e.isFile())
     .map((e) => relative(dir, join(e.parentPath, e.name)).replaceAll('\\', '/'))
     .sort();
-  for (const file of files) {
-    const ext = extname(file).toLowerCase();
-    if ((ext !== '' && !EXTENSIONS.has(ext)) || /\.d\.(?:[^/]+\.)?[mc]?ts$/i.test(file)) continue;
-    const code = await readFile(join(dir, file), 'utf8');
+  const files: PackageFiles = new Map();
+  for (const path of paths) files.set(path, await readFile(join(dir, path)));
+  return files;
+}
+
+export const isCode = (file: string) => EXTENSIONS.has(extname(file).toLowerCase());
+
+const decoder = new TextDecoder();
+
+/** The files to parse, with their code. */
+export function* readCodeFiles(files: PackageFiles): Generator<{ file: string; code: string }> {
+  for (const [file, bytes] of files) {
+    const ext = extname(file);
+    if ((ext !== '' && !isCode(file)) || /\.d\.(?:[^/]+\.)?[mc]?ts$/i.test(file)) continue;
+    const code = decoder.decode(bytes);
     // Executables often have no extension; only a node shebang tells them apart.
     if (ext === '' && !/^#!.*\bnode\b/.test(code)) continue;
-    yield parseFile(file, code);
+    yield { file, code };
   }
 }

@@ -1,7 +1,5 @@
-import type { Capability } from '../types.js';
-import { UNKNOWN, walk, type Node, type Resolver } from './resolve.js';
-
-export type Finding = Omit<Capability, 'file' | 'line'> & { offset: number };
+import type { Context, Finding } from './context.ts';
+import { UNKNOWN, type Node, type Resolver } from './resolve.ts';
 
 const RELATIVE = '(relative)';
 
@@ -62,40 +60,23 @@ const APIS: [RegExp, Target][] = [
 const URLS = /\b(?:https?|wss?|ftp):\/\/[^\s"'`<>]+/gi;
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$|:)|(?=$|:))){4}(?::\d+)?$/;
 
-export function network(program: Node, r: Resolver): Finding[] {
+const MODULES = /^(?:https?|http2|net|tls|dgram|dns(?:\/promises)?)$/;
+
+export function network({ calls, texts, modules, resolver }: Context): Finding[] {
   const found: Finding[] = [];
-  const nested = new Set<Node>();
+  const add = (api: string, target: string | null, node: Node) =>
+    found.push({ type: 'network', api, target, offset: node.start });
 
-  walk(program, (node) => {
-    if (node.type === 'CallExpression' || node.type === 'NewExpression') {
-      const path = r.path(node.callee);
-      const match = path && APIS.find(([pattern]) => pattern.test(path));
-      if (match) {
-        const target = match[1](node.arguments, r);
-        found.push({
-          type: 'network',
-          api: path.replace(/^node:/, ''),
-          target,
-          offset: node.start,
-        });
-      }
-      return;
-    }
-
-    const isConcat = node.type === 'BinaryExpression' && node.operator === '+';
-    // Only the outermost concatenation counts: 'https://ev' alone is not a real host.
-    if (isConcat) nested.add(node.left).add(node.right);
-    if (
-      nested.has(node) ||
-      !(isConcat || node.type === 'Literal' || node.type === 'TemplateLiteral')
-    )
-      return;
-    const text = r.string(node);
-    if (text === null) return;
+  for (const { node, path } of calls) {
+    const match = APIS.find(([pattern]) => pattern.test(path));
+    if (match) add(path.replace(/^node:/, ''), match[1](node.arguments, resolver), node);
+  }
+  // Catches clients picked at runtime: `(secure ? https : http).request()` has no resolvable path.
+  for (const { node, name } of modules) if (name && MODULES.test(name)) add('import', name, node);
+  for (const { node, text } of texts) {
     const hosts = (text.match(URLS) ?? []).map(hostOf);
     if (IPV4.test(text)) hosts.push(text.replace(/:\d+$/, ''));
-    for (const target of new Set(hosts))
-      if (target) found.push({ type: 'network', api: 'url-literal', target, offset: node.start });
-  });
+    for (const host of new Set(hosts)) if (host) add('url-literal', host, node);
+  }
   return found;
 }
